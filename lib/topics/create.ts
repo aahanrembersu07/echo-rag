@@ -10,6 +10,10 @@ export interface TopicCreationDependencies {
   ready(id: string, rubric: DynamicRubric): Promise<void>;
   failed(id: string): Promise<void>;
   extract(name: string, files: File[]): Promise<unknown>;
+  /** Optional RAG indexing (chunk, embed, store). Best-effort: a failure never fails topic creation. */
+  index?(topicId: string, files: File[]): Promise<number>;
+  /** Optional retrieval-grounded questions per concept; runs only after indexing stored chunks. Best-effort. */
+  ground?(topicId: string, rubric: DynamicRubric): Promise<DynamicRubric>;
 }
 
 const json = (body: object, status = 200, headers: Record<string, string> = {}) =>
@@ -53,9 +57,22 @@ export async function createTopic(request: Request, deps: TopicCreationDependenc
     const raw = await deps.extract(name.trim(), files);
     // The only path to ready passes this boundary. Never persist raw model output.
     stage = "validate";
+    // Grounded questions are only trusted from the retrieval step below; drop any the extractor produced.
     const rubric = DynamicRubricSchema.parse(raw);
     stage = "save";
-    await deps.ready(topicId, { ...rubric, topicName: name.trim() });
+    const saved: DynamicRubric = { ...rubric, topicName: name.trim() };
+    delete saved.groundedQuestions;
+    await deps.ready(topicId, saved);
+    let indexed = 0;
+    if (deps.index) {
+      try { indexed = await deps.index(topicId, files); }
+      catch { console.error("topic_index_failed"); }
+    }
+    if (indexed > 0 && deps.ground) {
+      // Grounded output re-enters through the same validation boundary before it is persisted.
+      try { await deps.ready(topicId, DynamicRubricSchema.parse(await deps.ground(topicId, saved))); }
+      catch { console.error("topic_grounding_failed"); }
+    }
     return json({ topicId });
   } catch (error) {
     // Log only bounded operational metadata, never provider messages, PDFs or keys.

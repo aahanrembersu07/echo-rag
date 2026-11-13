@@ -1,10 +1,15 @@
 import { DocumentContentError } from "@/lib/topics/errors";
 import { CONTENT_FAILURE, UNREADABLE_PDFS } from "@/lib/topics/upload-policy";
 import { describe, expect, it, vi } from "vitest";
-import { DynamicRubricSchema } from "@/lib/contracts/dynamic-rubric";
+import { DynamicRubricSchema, type DynamicRubric } from "@/lib/contracts/dynamic-rubric";
 import { createTopic, type TopicCreationDependencies } from "@/lib/topics/create";
 import { createUploadLimiter } from "@/lib/topics/upload-limit";
 import { EXTRACTION_FAILURE, MAX_FILE_SIZE_BYTES } from "@/lib/topics/upload-policy";
+import { rubricGenerationSchema } from "@/lib/topics/generation-schema";
+import { readFileSync } from "node:fs";
+import type { GoogleGenAI } from "@google/genai";
+import { GeminiEmbedder } from "@/lib/rag/embed";
+import { indexTopic } from "@/lib/rag/index";
 
 export const validRubric = () => ({
   topicName: "Photosynthesis",
@@ -136,4 +141,104 @@ it.each([400, 429, 503])("never calls provider %s a content failure or logs its 
     expect(JSON.stringify(log.mock.calls)).not.toContain("private-key-and-document");
     expect(log).toHaveBeenCalledWith("topic_creation_failed", { stage: "extract", code: "operational_failure", providerStatus: status });
   } finally { log.mockRestore(); }
+});
+
+describe("RAG indexing hook", () => {
+  it("indexes after the topic is ready", async () => {
+    const deps = { ...dependencies(), index: vi.fn(async () => 3) };
+    expect((await createTopic(request(), deps)).status).toBe(200);
+    expect(deps.index).toHaveBeenCalledWith("topic-id", expect.any(Array));
+    expect(deps.ready.mock.invocationCallOrder[0]).toBeLessThan(deps.index.mock.invocationCallOrder[0]);
+  });
+  it("a failed index never fails topic creation", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const deps = { ...dependencies(), index: vi.fn(async (): Promise<number> => { throw new Error("embed down"); }) };
+    const res = await createTopic(request(), deps);
+    expect(res.status).toBe(200);
+    expect(deps.failed).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+});
+
+describe("grounded question hook", () => {
+  const grounded = (conceptId = "light") => ({ ...validRubric() as DynamicRubric, groundedQuestions: [
+    { conceptId, text: "What provides energy?", expectedAnswer: "Light", sources: [{ source: "notes.pdf", pageStart: 2, pageEnd: 3 }] },
+  ] });
+  it("grounds after indexing and persists the validated result", async () => {
+    const deps = { ...dependencies(), index: vi.fn(async () => 3), ground: vi.fn(async () => grounded()) };
+    expect((await createTopic(request(), deps)).status).toBe(200);
+    expect(deps.ground).toHaveBeenCalledWith("topic-id", validRubric());
+    expect(deps.index.mock.invocationCallOrder[0]).toBeLessThan(deps.ground.mock.invocationCallOrder[0]);
+    expect(deps.ready).toHaveBeenCalledTimes(2);
+    expect(deps.ready).toHaveBeenLastCalledWith("topic-id", grounded());
+  });
+  it.each([
+    ["indexing stored nothing", async () => 0],
+    ["indexing failed", async (): Promise<number> => { throw new Error("embed down"); }],
+  ])("skips grounding when %s", async (_name, index) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const deps = { ...dependencies(), index: vi.fn(index), ground: vi.fn(async () => grounded()) };
+      expect((await createTopic(request(), deps)).status).toBe(200);
+      expect(deps.ground).not.toHaveBeenCalled();
+      expect(deps.ready).toHaveBeenCalledTimes(1);
+    } finally { log.mockRestore(); }
+  });
+  it.each([
+    ["grounding throws", async (): Promise<never> => { throw new Error("503"); }],
+    ["grounding cites an unknown concept", async () => grounded("ghost")],
+  ])("keeps the ungrounded topic ready when %s", async (_name, ground) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const deps = { ...dependencies(), index: vi.fn(async () => 3), ground: vi.fn(ground) };
+      expect((await createTopic(request(), deps)).status).toBe(200);
+      expect(deps.ready).toHaveBeenCalledTimes(1);
+      expect(deps.failed).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith("topic_grounding_failed");
+    } finally { log.mockRestore(); }
+  });
+  it("rejects malformed grounded citations in the rubric contract", () => {
+    const bad = grounded();
+    bad.groundedQuestions![0].sources[0] = { source: "notes.pdf", pageStart: 3, pageEnd: 2 };
+    expect(DynamicRubricSchema.safeParse(bad).success).toBe(false);
+    expect(DynamicRubricSchema.safeParse({ ...grounded(), groundedQuestions: [{ ...grounded().groundedQuestions[0], sources: [] }] }).success).toBe(false);
+  });
+});
+
+describe("grounded questions only come from retrieval", () => {
+  it("drops extractor-supplied groundedQuestions before saving", async () => {
+    const deps = dependencies();
+    deps.extract.mockResolvedValue({ ...validRubric(), groundedQuestions: [
+      { conceptId: "light", text: "Invented?", expectedAnswer: "Yes", sources: [{ source: "page 39", pageStart: 39, pageEnd: 39 }] },
+    ] });
+    expect((await createTopic(request(), deps)).status).toBe(200);
+    expect(deps.ready).toHaveBeenCalledWith("topic-id", validRubric());
+  });
+  it("does not offer groundedQuestions to the extraction model", () => {
+    expect(JSON.stringify(rubricGenerationSchema)).not.toContain("groundedQuestions");
+  });
+});
+
+describe("embedding rate limits stay best-effort", () => {
+  it("creates the topic when indexing exhausts its 429 retries", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const embedContent = vi.fn(async () => { throw Object.assign(new Error("RESOURCE_EXHAUSTED"), { status: 429 }); });
+      const embedder = new GeminiEmbedder({ models: { embedContent } } as unknown as GoogleGenAI, { maxRetries: 2, sleep: async () => {} });
+      const save = vi.fn(async () => {});
+      const deps = {
+        ...dependencies(),
+        index: vi.fn((id: string, files: File[]) => indexTopic(id, files, { embedder, store: { save, load: async () => [] } })),
+        ground: vi.fn(async (_id: string, r: DynamicRubric) => r),
+      };
+      const pdf = new File([readFileSync("tests/rag/slides.pdf")], "slides.pdf", { type: "application/pdf" });
+      const res = await createTopic(request([pdf]), deps);
+      expect(res.status).toBe(200);
+      expect(embedContent).toHaveBeenCalledTimes(3);
+      expect(save).not.toHaveBeenCalled();
+      expect(deps.ground).not.toHaveBeenCalled();
+      expect(deps.failed).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith("topic_index_failed");
+    } finally { log.mockRestore(); }
+  });
 });

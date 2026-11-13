@@ -4,6 +4,10 @@ import { topics } from "@/lib/db/schema";
 import { createTopic } from "@/lib/topics/create";
 import { extractRubric } from "@/lib/topics/extract";
 import { admitUpload } from "@/lib/topics/upload-limit";
+import { GeminiEmbedder } from "@/lib/rag/embed";
+import { groundRubric } from "@/lib/rag/ground";
+import { indexTopic } from "@/lib/rag/index";
+import { pgChunkStore } from "@/lib/rag/store";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -25,5 +29,7 @@ export async function POST(request: Request) {
       await getDb().update(topics).set({ status: "failed", rubricData: null, updatedAt: new Date() }).where(eq(topics.id, id));
     },
     extract: extractRubric,
+    index: (id, files) => indexTopic(id, files, { embedder: new GeminiEmbedder(), store: pgChunkStore }),
+    ground: (id, rubric) => groundRubric(id, rubric, { embedder: new GeminiEmbedder(), store: pgChunkStore }),
   });
 }

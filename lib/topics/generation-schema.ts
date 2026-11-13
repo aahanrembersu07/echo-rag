@@ -12,5 +12,6 @@ export const ExtractionResultSchema = z.object({
 // Gemini to reject this rubric schema with HTTP 400 INVALID_ARGUMENT.
 export const rubricGenerationSchema = geminiCompatibleJsonSchema(z.toJSONSchema(z.object({
   status: z.enum(["readable", "unreadable_pdf", "insufficient_material"]),
-  rubric: DynamicRubricShape.nullable(),
+  // groundedQuestions come only from retrieval (lib/rag/ground.ts), never from extraction.
+  rubric: DynamicRubricShape.omit({ groundedQuestions: true }).nullable(),
 }).strict()));

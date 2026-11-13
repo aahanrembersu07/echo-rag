@@ -29,11 +29,22 @@ export const DynamicQuestionSchema = z.object({
   }).strict(),
 }).strict();
 
+/** Retrieval-grounded question for one concept, cited back to the uploaded slides (see lib/rag/ground.ts). */
+export const GroundedQuestionSchema = z.object({
+  conceptId: id, text, expectedAnswer: text,
+  sources: z.array(z.object({
+    source: z.string().trim().min(1).max(300),
+    pageStart: z.number().int().positive(),
+    pageEnd: z.number().int().positive(),
+  }).strict().refine(s => s.pageEnd >= s.pageStart, "Page range is reversed")).min(1).max(5),
+}).strict();
+
 export const DynamicRubricShape = z.object({
   topicName: z.string().trim().min(1).max(200),
   concepts: z.array(DynamicConceptSchema).min(1).max(20),
   misconceptions: z.array(DynamicMisconceptionSchema).max(20),
   questions: z.array(DynamicQuestionSchema).min(1).max(20),
+  groundedQuestions: z.array(GroundedQuestionSchema).max(60).optional(),
 }).strict();
 
 export const DynamicRubricSchema = DynamicRubricShape.superRefine((rubric, ctx) => {
@@ -51,9 +62,13 @@ export const DynamicRubricSchema = DynamicRubricShape.superRefine((rubric, ctx) 
       ctx.addIssue({ code: "custom", path: ["misconceptions", index, "resolutionConcepts"], message: "Resolution must reference unique, existing concepts" });
     }
   });
+  rubric.groundedQuestions?.forEach((q, index) => {
+    if (!concepts.has(q.conceptId)) ctx.addIssue({ code: "custom", path: ["groundedQuestions", index, "conceptId"], message: "Grounded question must reference an existing concept" });
+  });
 });
 
 export type DynamicConcept = z.infer<typeof DynamicConceptSchema>;
 export type DynamicMisconception = z.infer<typeof DynamicMisconceptionSchema>;
 export type DynamicQuestion = z.infer<typeof DynamicQuestionSchema>;
 export type DynamicRubric = z.infer<typeof DynamicRubricSchema>;
+export type DynamicGroundedQuestion = z.infer<typeof GroundedQuestionSchema>;

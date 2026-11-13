@@ -11,6 +11,7 @@ import {
   timestamp,
   jsonb,
   customType,
+  real,
   unique,
   uniqueIndex,
   primaryKey,
@@ -224,3 +225,21 @@ export const debugLlmPayloads = pgTable("debug_llm_payloads", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
+
+/** RAG: chunked + embedded uploaded slides. Brute-force cosine in app code (see lib/rag/retrieve.ts). */
+export const topicChunks = pgTable(
+  "topic_chunks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    topicId: uuid("topic_id").notNull().references(() => topics.id, { onDelete: "cascade" }),
+    chunkIndex: integer("chunk_index").notNull(),
+    source: text("source").notNull(),
+    pageStart: integer("page_start").notNull(),
+    pageEnd: integer("page_end").notNull(),
+    content: text("content").notNull(),
+    embedding: real("embedding").array().notNull(),
+    embeddingModel: text("embedding_model").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("topic_chunks_topic_index").on(t.topicId, t.chunkIndex)],
+);
