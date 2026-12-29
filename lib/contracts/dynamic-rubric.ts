@@ -29,6 +29,8 @@ export const DynamicQuestionSchema = z.object({
   }).strict(),
 }).strict();
 
+export const MAX_GROUNDED_QUESTIONS = 60;
+
 /** Retrieval-grounded question for one concept, cited back to the uploaded slides (see lib/rag/ground.ts). */
 export const GroundedQuestionSchema = z.object({
   conceptId: id, text, expectedAnswer: text,
@@ -44,7 +46,7 @@ export const DynamicRubricShape = z.object({
   concepts: z.array(DynamicConceptSchema).min(1).max(20),
   misconceptions: z.array(DynamicMisconceptionSchema).max(20),
   questions: z.array(DynamicQuestionSchema).min(1).max(20),
-  groundedQuestions: z.array(GroundedQuestionSchema).max(60).optional(),
+  groundedQuestions: z.array(GroundedQuestionSchema).max(MAX_GROUNDED_QUESTIONS).optional(),
 }).strict();
 
 export const DynamicRubricSchema = DynamicRubricShape.superRefine((rubric, ctx) => {

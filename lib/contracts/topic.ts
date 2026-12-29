@@ -9,5 +9,6 @@ export interface TopicRubric {
   questions: AssessmentQuestion[];
 }
 
-export type AssessmentQuestion = Question | DynamicQuestion;
+/** `conceptId` is set only on questions built from slide-grounded output. */
+export type AssessmentQuestion = Question | (DynamicQuestion & { conceptId?: string });
 export interface TeachingTopic { id: string; name: string; rubricData: TopicRubric }

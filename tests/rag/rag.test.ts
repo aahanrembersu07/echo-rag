@@ -120,6 +120,17 @@ describe("groundRubric", () => {
       expect(log).toHaveBeenCalledTimes(1);
     } finally { log.mockRestore(); }
   });
+  it.each([
+    [20, Array(20).fill(3)],
+    [16, [...Array(12).fill(4), ...Array(4).fill(3)]],
+  ])("trims %i concepts x 5 questions evenly to 60 without dropping a concept", async (count, expected) => {
+    const five = { questions: Array.from({ length: 5 }, (_, i) => ({ text: `Q${i}`, expectedAnswer: "A", citedChunks: [0] })) };
+    const many = { ...rubric(), concepts: Array.from({ length: count }, (_, i) => concept(`c${i}`, "base case", "Explains the base case stops recursion")) };
+    const out = await groundRubric("t1", many, { embedder, store: await indexed(), ai: ai(...Array(count).fill(five)) });
+    expect(out.groundedQuestions).toHaveLength(60);
+    expect(many.concepts.map(c => out.groundedQuestions!.filter(q => q.conceptId === c.id).length)).toEqual(expected);
+    expect(() => DynamicRubricSchema.parse(out)).not.toThrow();
+  });
   it("loads stored chunks once for the whole rubric", async () => {
     const store = await indexed();
     const load = vi.spyOn(store, "load");

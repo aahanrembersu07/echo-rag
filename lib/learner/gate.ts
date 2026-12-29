@@ -4,7 +4,7 @@ import "server-only";
 import type { ConceptState, LearningRecord, QuestionResult } from "@/lib/contracts";
 import { activeMisconceptionIds } from "./misconception-ids";
 
-export const GATE_VERSION = "1.0.0";
+export const GATE_VERSION = "1.1.0";
 const rank: Record<ConceptState, number> = { not_taught: 0, partially_taught: 1, demonstrated: 2 };
 
 /** Pure assessment: sees only the pinned record and frozen question, never the transcript or rubric. */
@@ -93,7 +93,8 @@ export function assessQuestion(record: LearningRecord, question: AssessmentQuest
     answerText = beliefs.length ? `I think ${beliefs.join(" Also, ")}` : "I'm not sure about that.";
     blockingMisconceptions.push(...relevantActive);
   } else {
-    for (const cid of conceptIds) {
+    // A slide-grounded question depends only on its own concept; other questions depend on every concept.
+    for (const cid of question.conceptId ? [question.conceptId] : conceptIds) {
        if (!record.concepts[cid] || record.concepts[cid].state !== "demonstrated") {
            outcome = "unsure";
            answerText = "I don't know yet.";
