@@ -427,7 +427,7 @@ Completed Phase 6 documentation, verification, and submission prep.
 | `npm run verify` (Clean Clone) | **PASS**, 406 tests and all checks passed from `/tmp/inverse-tutor-test` clean clone |
 | `docs/source` and `lib/content` unchanged | **PASS**, no changes |
 | E2E Scripted | **PASS**, 3x runs green |
-| Deployed verification (smoke test) | **PASS**, `api/health` and `npm run smoke:http` passed on `echo-ai-yeqeb.ondigitalocean.app` |
+| Deployed verification (smoke test) | **PASS**, `api/health` and `npm run smoke:http` passed |
 | Collaborator + visibility audit | **PASS**, verified public on `UMBC-Hackathon-2026/Echo` |
 | Submission text + Demo | **PASS**, `SUBMISSION.md` and `DEMO.md` created |
 
