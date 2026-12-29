@@ -1,4 +1,8 @@
-# Echo
+# Echo (extended version)
+
+This is my extended version of [Echo](https://github.com/UMBC-Hackathon-2026/Echo), built at hackUMBC 2026 by a team of 4: **Aahan Remberse** ([aahanrembersu07](https://github.com/aahanrembersu07)), **Arik Gershman** ([arikgershman](https://github.com/arikgershman)), **Aadi Rajan** ([RajanAadi](https://github.com/RajanAadi)) and **William Derrick** ([wfderrick](https://github.com/wfderrick)). The original repository stays as submitted; my later work lives here.
+
+See [What I added after the hackathon](#what-i-added-after-the-hackathon).
 
 > “If you want to master something, teach it” — Richard Feynman
 
@@ -16,7 +20,7 @@ The three panels stay in sync: **Teach** (your conversation with the learner), *
 
 This is important, and we want to be precise about it: **the learner is not an LLM answering questions.** It's a rubric-driven simulation.
 
-- Gemini is used in exactly two places: (1) once, at topic creation, to read your uploaded PDFs and generate a rubric (concepts, misconceptions, and questions) grounded in that material; and (2) once per explanation you submit, to evaluate your explanation against that rubric and extract which concepts you demonstrated, with exact quoted evidence.
+- In the hackathon version, Gemini is used in exactly two places (retrieval, [added later](#what-i-added-after-the-hackathon), also calls it for embeddings and grounded questions): (1) once, at topic creation, to read your uploaded PDFs and generate a rubric (concepts, misconceptions, and questions) grounded in that material; and (2) once per explanation you submit, to evaluate your explanation against that rubric and extract which concepts you demonstrated, with exact quoted evidence.
 - Gemini's evaluation output is validated in code (exact character-span provenance against your original words — no invented quotes are accepted) before anything is persisted.
 - A separate, fully deterministic function — not an LLM — decides everything the simulated learner says and scores. It only composes an answer from concepts that the validated record marks as verifiably taught.
 - The learner's score reflects how completely your explanation covered the rubric, not your own mastery of the subject, and not a proven measure of human learning. See [Known limitations](#known-limitations) and [Proposed pilot](#proposed-pilot-not-yet-run) below.
@@ -68,7 +72,7 @@ flowchart TB
   RCMP --> DB
 ```
 
-The evaluator and the topic-extraction step are the only two places Gemini is called. Everything that decides what the learner says, scores, or blocks on is deterministic code reading only the validated, persisted record.
+Apart from the [retrieval pipeline added later](#what-i-added-after-the-hackathon), the evaluator and the topic-extraction step are the only places Gemini is called. Everything that decides what the learner says, scores, or blocks on is deterministic code reading only the validated, persisted record.
 
 **Phases and concurrency.** A session moves through an explicit server-enforced state machine: `teaching → assessing → reviewing → reteaching → reassessing → comparing`. Every mutating request carries an `Idempotency-Key` and an `expectedRevision`; a stale or duplicate request gets a `409` with the current phase/revision (idempotent replay) rather than a silent double-write. Sessions are owned by an httpOnly cookie token (hashed before storage) — a leaked session ID alone grants nothing.
 
@@ -83,7 +87,7 @@ Verified directly against `package.json` at the documented commit.
 - Tailwind CSS `^4`
 
 **Database / ORM**
-- PostgreSQL (hosted on Tiger Data in production)
+- PostgreSQL
 - Drizzle ORM `^0.45.3` + `drizzle-kit ^0.31.11`, `pg ^8.23.0`
 
 **AI providers**
@@ -93,16 +97,13 @@ Verified directly against `package.json` at the documented commit.
 **Testing / quality**
 - Vitest `^5.0.2`, `@playwright/test ^1.63.0`, `ajv ^8.20.0` (schema parity tests), ESLint `^9`
 
-**Hosting**
-- DigitalOcean App Platform (`.do/app.yaml`)
-
 ## Setup / running locally
 
 **Prerequisites:** Node.js 20 (matches CI), and access to two PostgreSQL databases (one for development, one that the test suite is free to write into).
 
 ```sh
-git clone https://github.com/UMBC-Hackathon-2026/Echo.git
-cd Echo
+git clone https://github.com/aahanrembersu07/echo-rag.git
+cd echo-rag
 npm ci
 cp .env.example .env.local
 ```
@@ -112,8 +113,8 @@ cp .env.example .env.local
 | Variable | Needed for | Where to get it |
 | --- | --- | --- |
 | `GEMINI_API_KEY` | evaluator + topic extraction | Google AI Studio |
-| `GEMINI_MODEL` | evaluator model id | e.g. `gemini-3.1-flash-lite` — see [docs/DEPLOY.md](docs/DEPLOY.md) for the last verified model |
-| `DATABASE_URL` | app database | your PostgreSQL provider (Tiger Data or local Postgres) |
+| `GEMINI_MODEL` | evaluator model id | e.g. `gemini-3.1-flash-lite` |
+| `DATABASE_URL` | app database | your own PostgreSQL provider or local Postgres |
 | `DATABASE_URL_TEST` | test suite only — **a separate database**, some scripts reset it | a second PostgreSQL database/host |
 | `ELEVENLABS_API_KEY` | voice output | ElevenLabs dashboard |
 | `ELEVENLABS_VOICE_ID` | voice output | a voice ID from your ElevenLabs account |
@@ -140,7 +141,7 @@ npm run dev
 
 `npm run verify` runs the full gate: lint → typecheck → `vitest run` → `check:content` → `check:secrets` → production build → `check:bundle` → `check:prod-guard`.
 
-At the commit this README documents, `npm run verify` passes: **470 tests across 26 files**, plus:
+At the commit this README documents, `npm run verify` passes: **506 tests across 30 files**, plus:
 
 - **`check:content`** — validates the fixed recursion rubric/forms (2 forms, 8 questions) against six structural rules (every criterion has a matching fact fragment, every misconception has a fragment and a blocking criterion, matched pairs share concepts/steps/difficulty, etc.). This does **not** check generated (PDF-upload) topic quality — those are validated by strict Zod schemas at generation time instead (see `lib/topics/generation-schema.ts`).
 - **`check:secrets`** — scans every tracked file for committed credential patterns (never prints matched values).
@@ -151,15 +152,15 @@ Two Playwright suites exist outside `verify`: `npm run e2e:scripted` (a determin
 
 ## Sponsor technology usage
 
-- **Gemini (`@google/genai`).** Used in exactly two roles, both verified directly in code: (1) `lib/topics/extract.ts` uploads student-provided PDFs to Gemini's Files API and generates a structured teaching rubric (topic name, concepts, misconceptions, questions) from the documents' native content — no separate PDF-parsing library is used; (2) `lib/evaluator/gemini.ts` makes one bounded, structured-output call per submitted explanation to extract which rubric concepts the student's own words demonstrated, with exact quoted evidence. Gemini never sees questions, answer keys, or grading criteria, and it never generates what the simulated learner says.
+- **Gemini (`@google/genai`).** Used in two roles in the hackathon version, both verified directly in code: (1) `lib/topics/extract.ts` uploads student-provided PDFs to Gemini's Files API and generates a structured teaching rubric (topic name, concepts, misconceptions, questions) from the documents' native content — rubric extraction uses no separate PDF-parsing library (the retrieval step added later does, see below); (2) `lib/evaluator/gemini.ts` makes one bounded, structured-output call per submitted explanation to extract which rubric concepts the student's own words demonstrated, with exact quoted evidence. Gemini never sees questions, answer keys, or grading criteria, and it never generates what the simulated learner says.
 - **ElevenLabs (`@elevenlabs/elevenlabs-js`).** `app/api/voice/tts/route.ts` calls ElevenLabs' `textToSpeech.convert` (model `eleven_turbo_v2_5`) to synthesize audio for the learner's own already-approved text — never arbitrary text. Owner-verified, rate-limited, and cached in-memory per session. Gated behind a visible "Voice Output" toggle in the UI; speech is not required to use the app.
-- **PostgreSQL / Tiger Data.** Every session, message, learning-record snapshot, assessment attempt, and result is persisted via Drizzle ORM over `pg`. Nine tables (`topics`, `sessions`, `messages`, `learning_records`, `misconception_events`, `assessment_attempts`, `question_results`, `idempotency_keys`, `debug_llm_payloads`), three migrations applied.
-- **DigitalOcean App Platform.** `.do/app.yaml` defines a single `apps-s-1vcpu-0.5gb` instance running `npm run build` / `npm start`, health-checked at `GET /api/health`. See [docs/DEPLOY.md](docs/DEPLOY.md) for the exact deployment procedure.
+- **PostgreSQL / Tiger Data.** Every session, message, learning-record snapshot, assessment attempt, and result is persisted via Drizzle ORM over `pg`. Ten tables (`topics`, `topic_chunks`, `sessions`, `messages`, `learning_records`, `misconception_events`, `assessment_attempts`, `question_results`, `idempotency_keys`, `debug_llm_payloads`), four migrations.
+- **DigitalOcean App Platform.** The hackathon submission was hosted there. This version has no deployment configuration.
 
 ## Known limitations
 
-- **Dynamic (PDF-generated) topics currently require every concept to be individually demonstrated before any question is marked "correct."** This is a coarser heuristic than the fixed recursion rubric's per-question, partial-credit criteria, and it means a generated topic won't show the same nuanced misconception-vs-partial-credit arc the recursion demo does. Documented as a known follow-up in `docs/GENERALIZATION_PHASE5.md`.
-- **Rate limiting is in-memory and process-local.** It resets on restart and does not coordinate across replicas — the app is deployed and must stay as a single instance (`instance_count: 1` in `.do/app.yaml`, confirmed by `lib/http/rate-limit.ts`).
+- **Dynamic (PDF-generated) topics currently require every concept to be individually demonstrated before any extracted question is marked "correct."** This is a coarser heuristic than the fixed recursion rubric's per-question, partial-credit criteria, and it means a generated topic won't show the same nuanced misconception-vs-partial-credit arc the recursion demo does. Documented as a known follow-up in `docs/GENERALIZATION_PHASE5.md`.
+- **Rate limiting is in-memory and process-local.** It resets on restart and does not coordinate across replicas, so run a single instance.
 - **No Speech-to-Text.** Voice output (TTS) is implemented; teaching input is typed only — there is no microphone/STT path in the code.
 - **PDF upload requests are synchronous**, with no background job/status-polling endpoint; a large or slow extraction blocks the request until it completes or times out (240 s abort signal).
 - **Live evaluator accuracy has been most thoroughly verified on the fixed recursion rubric**, not on arbitrary generated topics — see the testing section above.
@@ -169,22 +170,41 @@ Two Playwright suites exist outside `verify`: `npm run e2e:scripted` (a determin
 
 We propose a pilot with UMBC introductory programming students, opt-in, across one or two sections. Students would answer a short set of subject-matter questions **before and after** a practice session with Echo, with a comparison group completing an ordinary practice activity of the same length instead. The simulated learner's in-app score is not itself learning-gains evidence — only the students' own separately-collected pre/post answers, compared against the control group, could support a claim about learning gains. This pilot has not been run; no results exist yet.
 
+## What I added after the hackathon
+
+A retrieval (RAG) pipeline that writes assessment questions from the uploaded slides and cites the pages they came from. It runs during topic creation and is best-effort: if it fails, the topic is still created.
+
+**Status:** grounded questions are generated, validated and saved, but learner sessions do not use them yet.
+
+- **Chunking** (`lib/rag/chunk.ts`): text is extracted per PDF page. Chunks follow page boundaries, pages under 200 characters are merged forward, and longer text is split at about 1,000 characters with 150 characters of overlap.
+- **Embedding model:** `gemini-embedding-001`, truncated to 768 dimensions and normalised. Rate-limit responses are retried with exponential backoff.
+- **Storage:** PostgreSQL table `topic_chunks` (migration `0003`), with vectors in a `real[]` column. No vector extension is needed; cosine similarity is computed in the application.
+- **Retrieval:** for each concept, up to 5 chunks scoring at least **0.65**. Below that, the concept is treated as not covered by the slides. The threshold was calibrated on one 98-page lecture deck.
+- **Grounded questions** (`lib/rag/ground.ts`): `gemini-3.1-flash-lite` sees only the retrieved excerpts and must cite them. Questions citing anything it was not shown are rejected. At most 60 are kept, trimmed evenly across concepts.
+- **Grading:** a grounded question depends only on its own concept. Other questions still depend on every concept.
+- **Tests:** `tests/rag/` covers chunking, embedding retries, retrieval, citation checks and trimming with a fake embedder and a sample PDF. `tests/grounded-grading.test.ts` covers the grading rule.
+- **Setup:** follow [Setup](#setup--running-locally) below with your own Gemini key and database, then run `npm run db:migrate` to create `topic_chunks`.
+
+**Limitations**
+
+- Learner sessions do not show grounded questions yet.
+- PDF only. Scanned or image-only pages have no extractable text and are not indexed.
+- Retrieval compares the query with every chunk of a topic, which suits small collections only.
+- The 0.65 threshold depends on the embedding model and chunking, and has not been measured across other decks.
+- Extracted slide text is stored in your database.
+
 ## Team
 
-Contributors and repository collaborators, per commit history and GitHub:
+Built at hackUMBC 2026 by:
 
 - **Aahan Remberse** ([aahanrembersu07](https://github.com/aahanrembersu07))
 - **Arik Gershman** ([arikgershman](https://github.com/arikgershman))
 - **Aadi Rajan** ([RajanAadi](https://github.com/RajanAadi))
-- **William Derrick** ([wfderrick](https://github.com/wfderrick)) — listed as a repository collaborator; no commits under this username were found in the local history at the documented commit.
-
-<!-- TODO(confirm): actual names/roles beyond GitHub username/commit author, if different from the above. -->
+- **William Derrick** ([wfderrick](https://github.com/wfderrick))
 
 ## AI-assisted development disclosure
 
 AI coding agents were used throughout development, under human direction and review. This is directly verifiable in the git history: multiple commits carry `Co-Authored-By: Claude Opus ...` trailers from Claude Code sessions used for implementation, debugging, auditing, and verification work (including, for example, the dynamic-topic answer-composer fix and this README). Other AI tools may also have been used by team members during planning and earlier implementation passes.
-
-<!-- TODO(confirm): the exact set of other AI tools/agents used by teammates (only Claude Code's own commit trailers could be verified directly in git history for this pass) — please confirm which others (if any) should be named here. -->
 
 ## License
 
