@@ -10,6 +10,7 @@ import type { Executor } from "@/lib/db/repository";
 import { createInitialRecord, createLearningRecord } from "@/lib/learner/record";
 import { selectProbe } from "@/lib/learner/probe";
 import { assessQuestion, GATE_VERSION } from "@/lib/learner/gate";
+import { sessionQuestions } from "./questions";
 import { RUBRIC_VERSION } from "@/lib/learner/record";
 import { VALIDATOR_VERSION } from "@/lib/evaluator/validate";
 import type { EvaluationResult, Evaluator } from "@/lib/evaluator/evaluator";
@@ -162,6 +163,7 @@ export function createSessionService(opts: { evaluator: Evaluator; db?: Db }): S
         return {
           pairId: r2.result.pairId,
           type: r2.question.type,
+          ...("origin" in r2.question && r2.question.origin ? { origin: r2.question.origin } : {}),
           before: { outcome: r1.result.outcome, points: r1.result.points, maxPoints: r1.result.maxPoints, answerText: r1.result.answerText },
           after: { outcome: r2.result.outcome, points: r2.result.points, maxPoints: r2.result.maxPoints, answerText: r2.result.answerText },
           conceptsBefore,
@@ -440,7 +442,7 @@ export function createSessionService(opts: { evaluator: Evaluator; db?: Db }): S
         if (!topicRow) throw new NotFoundError("topic missing");
 
         const formId = s.phase === "teaching" ? "dynamic.A" : "dynamic.B";
-        const questions = topicRow.rubricData.questions;
+        const questions = sessionQuestions(topicRow.rubricData);
         const attemptId = randomUUID();
         const attemptNo = s.phase === "teaching" ? 1 : 2;
         await tx.insert(schema.assessmentAttempts).values({

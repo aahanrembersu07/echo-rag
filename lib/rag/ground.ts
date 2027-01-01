@@ -5,6 +5,7 @@ import { MAX_GROUNDED_QUESTIONS, type DynamicGroundedQuestion, type DynamicRubri
 import { EXTRACTION_MODEL } from "@/lib/topics/extract";
 import { retrieve, type ChunkStore } from "./index";
 import type { Embedder } from "./embed";
+import { trimEvenly } from "./trim";
 
 export const GroundedQuestion = z.object({
   text: z.string().trim().min(1).max(1000),
@@ -52,18 +53,6 @@ export async function generateGroundedQuestions(
 }
 
 const GROUND_CONCURRENCY = 4; // per-concept model calls in flight; a rubric has at most 20 concepts
-
-/** Cap the total by taking one question per concept per round, so trimming never drops a whole concept. */
-function trimEvenly<T>(perConcept: T[][], max: number): T[] {
-  const kept = perConcept.map(() => 0);
-  let left = max;
-  for (let round = 0; left > 0 && perConcept.some(q => q.length > round); round++) {
-    for (let i = 0; i < perConcept.length && left > 0; i++) {
-      if (perConcept[i].length > round) { kept[i]++; left--; }
-    }
-  }
-  return perConcept.flatMap((q, i) => q.slice(0, kept[i]));
-}
 
 /**
  * Ground every rubric concept in the indexed slides. Best-effort per concept: a concept whose

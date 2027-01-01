@@ -1,4 +1,5 @@
-import type { DynamicQuestion } from "./dynamic-rubric";
+import type { DynamicGroundedQuestion, DynamicQuestion } from "./dynamic-rubric";
+import type { QuestionOrigin } from "./topic";
 import type { ConceptId, ConceptState } from "./concepts";
 import type { Span } from "./record";
 import type { Outcome, QuestionType } from "./assessment";
@@ -22,6 +23,9 @@ export interface PublicQuestion {
   prompt: string;
   code: string;
   assumptions: string;
+  origin?: QuestionOrigin;
+  /** Slide pages a question was written from. */
+  sources?: DynamicGroundedQuestion["sources"];
 }
 
 /** Review-only material, present ONLY after the attempt is completed. */
@@ -99,6 +103,7 @@ export interface RecordDTO {
 export interface ComparisonRowDTO {
   pairId: string;
   type: QuestionType | DynamicQuestion["type"];
+  origin?: QuestionOrigin;
   before: { outcome: Outcome; points: number; maxPoints: number; answerText: string };
   after: { outcome: Outcome; points: number; maxPoints: number; answerText: string };
   conceptsBefore: Record<ConceptId, ConceptState>;

@@ -1,5 +1,5 @@
 import { useSession } from "@/hooks/useSession";
-import { identifierLabel, questionTypeLabel, rubricItemLabel } from "@/lib/client/presentation";
+import { identifierLabel, questionOriginLabel, questionTypeLabel, rubricItemLabel } from "@/lib/client/presentation";
 import type { Outcome, ConceptState } from "@/lib/contracts";
 import Link from "next/link";
 
@@ -66,6 +66,9 @@ export function AssessmentPanel() {
                     className="rounded-md border p-3 text-sm border-black/10 dark:border-white/15"
                   >
                     <h3 className="font-semibold">{c.pairId} — {typeLabel}</h3>
+                    {c.origin && (
+                      <p className="text-xs text-zinc-500">{c.origin === "general" ? "General question, not from your slides" : "From your slides"}</p>
+                    )}
                     <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:gap-4">
                       <div className="flex-1">
                         <span className="text-xs text-zinc-500">Before</span>
@@ -164,6 +167,9 @@ export function AssessmentPanel() {
                   <span>{r.question.prompt}</span>
                   <span className="ml-2 whitespace-nowrap text-xs text-zinc-500"><span aria-hidden className="mr-1">{o.icon}</span>{o.label} · {r.points}/{r.maxPoints}</span>
                 </button>
+                {questionOriginLabel(r.question) && (
+                  <p className="mt-1 text-xs text-zinc-500">{questionOriginLabel(r.question)}</p>
+                )}
                 {r.question.code && (
                   <pre className="mt-2 rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-900 overflow-x-auto">
                     <code>{r.question.code}</code>

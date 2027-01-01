@@ -1,5 +1,6 @@
 import type { AssessmentQuestion, TeachingTopic } from "@/lib/contracts/topic";
 import type { PublicQuestion } from "@/lib/contracts";
+import { sessionQuestions } from "./questions";
 import "server-only";
 import type {
   AttemptDTO,
@@ -135,7 +136,7 @@ export function toSessionDTO(input: {
   const safeRubricData = {
     concepts: input.topic.rubricData.concepts.map(({ id, name }) => ({ id, name })),
     misconceptions: input.topic.rubricData.misconceptions.map(({ id, name }) => ({ id, name })),
-    questions: input.topic.rubricData.questions.map(toPublicQuestion),
+    questions: sessionQuestions(input.topic.rubricData).map(toPublicQuestion),
   };
 
   return {
@@ -152,5 +153,9 @@ export function toSessionDTO(input: {
 
 function toPublicQuestion(q: AssessmentQuestion): PublicQuestion {
   if ("prompt" in q) return { id: q.id, pairId: q.pairId, type: q.type, difficulty: q.difficulty, prompt: q.prompt, code: q.code, assumptions: q.assumptions };
-  return { id: q.id, pairId: q.pairId, type: q.type, difficulty: 0, prompt: q.text, code: "", assumptions: "" };
+  return {
+    id: q.id, pairId: q.pairId, type: q.type, difficulty: 0, prompt: q.text, code: "", assumptions: "",
+    ...(q.origin ? { origin: q.origin } : {}),
+    ...(q.sources ? { sources: q.sources.map(({ source, pageStart, pageEnd }) => ({ source, pageStart, pageEnd })) } : {}),
+  };
 }
