@@ -1,6 +1,6 @@
 # Echo (extended version)
 
-This is my extended version of [Echo](https://github.com/UMBC-Hackathon-2026/Echo), built at hackUMBC 2026 by a team of 4: **Aahan Remberse** ([aahanrembersu07](https://github.com/aahanrembersu07)), **Arik Gershman** ([arikgershman](https://github.com/arikgershman)), **Aadi Rajan** ([RajanAadi](https://github.com/RajanAadi)) and **William Derrick** ([wfderrick](https://github.com/wfderrick)). The original repository stays as submitted; my later work lives here.
+This is my extended version of [Echo](https://github.com/UMBC-Hackathon-2026/Echo), built at hackUMBC 2026 by a team of 4: **Aahan Rembersu** ([aahanrembersu07](https://github.com/aahanrembersu07)), **Arik Gershman** ([arikgershman](https://github.com/arikgershman)), **Aadi Rajan** ([RajanAadi](https://github.com/RajanAadi)) and **William Derrick** ([wfderrick](https://github.com/wfderrick)). The original repository stays as submitted; my later work lives here.
 
 See [What I added after the hackathon](#what-i-added-after-the-hackathon).
 
@@ -174,20 +174,29 @@ We propose a pilot with UMBC introductory programming students, opt-in, across o
 
 A retrieval (RAG) pipeline that writes assessment questions from the uploaded slides and cites the pages they came from. It runs during topic creation and is best-effort: if it fails, the topic is still created.
 
-**Status:** grounded questions are generated, validated and saved, but learner sessions do not use them yet.
+Learner sessions ask and grade these questions (`lib/session/questions.ts`):
+
+- **All concepts covered:** every question comes from the slides and shows the pages it cites.
+- **Some concepts covered:** each concept without a grounded question gets one general question made from its follow-up prompt. It is labelled "General question, not from your slides" and has no citation.
+- **No concepts covered** (including topics created before this feature): the original extracted questions and grading are used unchanged.
+
+At most 60 questions are asked, with at least one per concept.
+
+**How the pipeline works**
 
 - **Chunking** (`lib/rag/chunk.ts`): text is extracted per PDF page. Chunks follow page boundaries, pages under 200 characters are merged forward, and longer text is split at about 1,000 characters with 150 characters of overlap.
 - **Embedding model:** `gemini-embedding-001`, truncated to 768 dimensions and normalised. Rate-limit responses are retried with exponential backoff.
 - **Storage:** PostgreSQL table `topic_chunks` (migration `0003`), with vectors in a `real[]` column. No vector extension is needed; cosine similarity is computed in the application.
 - **Retrieval:** for each concept, up to 5 chunks scoring at least **0.65**. Below that, the concept is treated as not covered by the slides. The threshold was calibrated on one 98-page lecture deck.
 - **Grounded questions** (`lib/rag/ground.ts`): `gemini-3.1-flash-lite` sees only the retrieved excerpts and must cite them. Questions citing anything it was not shown are rejected. At most 60 are kept, trimmed evenly across concepts.
-- **Grading:** a grounded question depends only on its own concept. Other questions still depend on every concept.
-- **Tests:** `tests/rag/` covers chunking, embedding retries, retrieval, citation checks and trimming with a fake embedder and a sample PDF. `tests/grounded-grading.test.ts` covers the grading rule.
+- **Grading:** grounded and general questions depend only on their own concept. Original extracted questions still depend on every concept.
+- **Tests:** `tests/rag/` covers chunking, embedding retries, retrieval, citation checks and trimming with a fake embedder and a sample PDF. `tests/grounded-grading.test.ts` and `tests/session/grounded-questions.test.ts` cover grading, question selection and the fallback.
 - **Setup:** follow [Setup](#setup--running-locally) below with your own Gemini key and database, then run `npm run db:migrate` to create `topic_chunks`.
 
 **Limitations**
 
-- Learner sessions do not show grounded questions yet.
+- A general question is only as good as the concept's follow-up prompt, and its model answer comes from the rubric, not the slides.
+- The learner answers a question correctly once its concept has been taught; it does not reason over the slide text.
 - PDF only. Scanned or image-only pages have no extractable text and are not indexed.
 - Retrieval compares the query with every chunk of a topic, which suits small collections only.
 - The 0.65 threshold depends on the embedding model and chunking, and has not been measured across other decks.
@@ -197,7 +206,7 @@ A retrieval (RAG) pipeline that writes assessment questions from the uploaded sl
 
 Built at hackUMBC 2026 by:
 
-- **Aahan Remberse** ([aahanrembersu07](https://github.com/aahanrembersu07))
+- **Aahan Rembersu** ([aahanrembersu07](https://github.com/aahanrembersu07))
 - **Arik Gershman** ([arikgershman](https://github.com/arikgershman))
 - **Aadi Rajan** ([RajanAadi](https://github.com/RajanAadi))
 - **William Derrick** ([wfderrick](https://github.com/wfderrick))
