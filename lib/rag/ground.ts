@@ -61,7 +61,7 @@ const GROUND_CONCURRENCY = 4; // per-concept model calls in flight; a rubric has
  */
 export async function groundRubric(
   topicId: string, rubric: DynamicRubric,
-  deps: { embedder: Embedder; store: ChunkStore; ai?: GoogleGenAI },
+  deps: { embedder: Embedder; store: ChunkStore; ai?: GoogleGenAI; onFailure?: () => void },
 ): Promise<DynamicRubric> {
   let loaded: ReturnType<ChunkStore["load"]> | undefined;
   const store: ChunkStore = { save: deps.store.save, load: id => (loaded ??= deps.store.load(id)) }; // load once, not per concept
@@ -70,7 +70,7 @@ export async function groundRubric(
     const batch = rubric.concepts.slice(i, i + GROUND_CONCURRENCY);
     const results = await Promise.allSettled(batch.map(c => generateGroundedQuestions(topicId, c, { ...deps, store })));
     results.forEach((result, j) => {
-      if (result.status === "rejected") { console.error("concept_grounding_failed"); return; }
+      if (result.status === "rejected") { console.error("concept_grounding_failed"); deps.onFailure?.(); return; }
       perConcept.push(result.value.map(q => ({ conceptId: batch[j].id, text: q.text, expectedAnswer: q.expectedAnswer, sources: q.sources })));
     });
   }

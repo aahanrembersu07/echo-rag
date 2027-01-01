@@ -99,7 +99,7 @@ Verified directly against `package.json` at the documented commit.
 
 ## Setup / running locally
 
-**Prerequisites:** Node.js 20 (matches CI), and access to two PostgreSQL databases (one for development, one that the test suite is free to write into).
+**Prerequisites:** Node.js 22.12 or later (CI uses 22), and access to two PostgreSQL databases (one for development, one that the test suite is free to write into).
 
 ```sh
 git clone https://github.com/aahanrembersu07/echo-rag.git
@@ -203,6 +203,7 @@ At most 60 questions are asked, with at least one per concept.
 - Retrieval compares the query with every chunk of a topic, which suits small collections only.
 - The 0.65 threshold depends on the embedding model and chunking, and has not been measured across other decks.
 - Extracted slide text is stored in your database.
+- If slide questions cannot be produced, the upload still succeeds, the session page says so and the server log gives the reason.
 
 ## Team
 

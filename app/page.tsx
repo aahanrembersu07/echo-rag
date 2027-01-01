@@ -80,10 +80,10 @@ export default function Home() {
       formData.append("topicName", topicName);
       files.forEach(f => formData.append("files", f));
       
-      const { topicId } = await api.createTopic(formData);
+      const { topicId, slides } = await api.createTopic(formData);
       
       const dto = await api.createSession({ topicId });
-      router.push(`/session/${dto.sessionId}`);
+      router.push(`/session/${dto.sessionId}${slides ? `?slides=${slides}` : ""}`);
     } catch (e: unknown) {
       setError(apiErrorMessage(asApiError(e), EXTRACTION_FAILURE));
       setFailed(true);

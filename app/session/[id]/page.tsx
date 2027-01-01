@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import echoLogo from "@/public/echo-logo.png";
 import { SessionProvider, useSession } from "@/hooks/useSession";
 import { TeachPanel } from "@/components/TeachPanel";
 import { ConceptMap } from "@/components/ConceptMap";
 import { AssessmentPanel } from "@/components/AssessmentPanel";
+import { SLIDE_NOTICES } from "@/lib/topics/upload-policy";
 
 /** Hydrate from the API on load. Scripted E2E swaps only the server evaluator. */
 function Boot() {
@@ -48,6 +49,19 @@ function ErrorBanner() {
       <span aria-hidden className="error-toast-icon">!</span>
       <p>{err.message}</p>
       <button type="button" onClick={() => actions.dismissErrors()} aria-label="Dismiss error">×</button>
+    </div>
+  );
+}
+
+/** Set by the upload page when slide questions could not be produced. */
+function SlideNoticeBanner() {
+  const status = useSearchParams().get("slides");
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed || (status !== "unavailable" && status !== "partial")) return null;
+  return (
+    <div role="status" className="flex w-full items-center justify-between gap-3 rounded-md border border-amber-500/50 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+      <p>{SLIDE_NOTICES[status]}</p>
+      <button type="button" onClick={() => setDismissed(true)} aria-label="Dismiss notice">×</button>
     </div>
   );
 }
@@ -161,6 +175,9 @@ export default function SessionPage() {
           </div>
           <ErrorBanner />
         </header>
+        <Suspense>
+          <SlideNoticeBanner />
+        </Suspense>
         <WorkspacePanels />
       </main>
     </SessionProvider>

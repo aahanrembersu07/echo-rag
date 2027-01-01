@@ -1,7 +1,8 @@
 import "server-only";
+import { PdfReadError } from "@/lib/rag/errors";
 import { DocumentContentError } from "./errors";
 import { DynamicRubricSchema, type DynamicRubric } from "@/lib/contracts/dynamic-rubric";
-import { EXTRACTION_FAILURE, MAX_FILES, MAX_FILE_SIZE_BYTES, pdfProblem } from "./upload-policy";
+import { EXTRACTION_FAILURE, MAX_FILES, MAX_FILE_SIZE_BYTES, pdfProblem, type SlideNotice } from "./upload-policy";
 
 export interface TopicCreationDependencies {
   admit(client: string): number;
@@ -10,10 +11,20 @@ export interface TopicCreationDependencies {
   ready(id: string, rubric: DynamicRubric): Promise<void>;
   failed(id: string): Promise<void>;
   extract(name: string, files: File[]): Promise<unknown>;
-  /** Optional RAG indexing (chunk, embed, store). Best-effort: a failure never fails topic creation. */
-  index?(topicId: string, files: File[]): Promise<number>;
+  /**
+   * Optional RAG indexing (chunk, embed, store). Best-effort: a failure never fails topic creation.
+   * Implementations call `incomplete` when they succeed but had to leave something out.
+   */
+  index?(topicId: string, files: File[], incomplete: () => void): Promise<number>;
   /** Optional retrieval-grounded questions per concept; runs only after indexing stored chunks. Best-effort. */
-  ground?(topicId: string, rubric: DynamicRubric): Promise<DynamicRubric>;
+  ground?(topicId: string, rubric: DynamicRubric, incomplete: () => void): Promise<DynamicRubric>;
+}
+
+/** Bounded metadata only. Local PDF-reader messages are safe and useful; provider messages are never logged. */
+function logSlideFailure(message: string, topicId: string, error?: unknown) {
+  const status = error && typeof error === "object" && "status" in error && typeof error.status === "number" ? error.status : undefined;
+  const reason = error instanceof PdfReadError ? String(error.cause).slice(0, 200) : error instanceof Error ? error.name : undefined;
+  console.error(message, { topicId, reason, providerStatus: status });
 }
 
 const json = (body: object, status = 200, headers: Record<string, string> = {}) =>
@@ -64,16 +75,39 @@ export async function createTopic(request: Request, deps: TopicCreationDependenc
     delete saved.groundedQuestions;
     await deps.ready(topicId, saved);
     let indexed = 0;
+    let grounded = 0;
+    let partial = false;
+    let failed = false;
+    const incomplete = () => { partial = true; };
     if (deps.index) {
-      try { indexed = await deps.index(topicId, files); }
-      catch { console.error("topic_index_failed"); }
+      try { indexed = await deps.index(topicId, files, incomplete); }
+      catch (error) {
+        failed = true;
+        logSlideFailure("topic_index_failed: could not read or index the PDFs, so slide questions are unavailable", topicId, error);
+      }
     }
     if (indexed > 0 && deps.ground) {
       // Grounded output re-enters through the same validation boundary before it is persisted.
-      try { await deps.ready(topicId, DynamicRubricSchema.parse(await deps.ground(topicId, saved))); }
-      catch { console.error("topic_grounding_failed"); }
+      try {
+        const result = DynamicRubricSchema.parse(await deps.ground(topicId, saved, incomplete));
+        await deps.ready(topicId, result);
+        grounded = result.groundedQuestions?.length ?? 0;
+      } catch (error) {
+        failed = true;
+        logSlideFailure("topic_grounding_failed: could not generate slide questions", topicId, error);
+      }
     }
-    return json({ topicId });
+    let slides: SlideNotice | undefined;
+    if (deps.index && deps.ground) {
+      if (!grounded) {
+        slides = "unavailable";
+        if (!failed) logSlideFailure("topic_slides_unavailable: no readable slide text or no supported questions", topicId);
+      } else if (partial) {
+        slides = "partial";
+        logSlideFailure("topic_slides_partial: some slides or concepts have no slide questions", topicId);
+      }
+    }
+    return json(slides ? { topicId, slides } : { topicId });
   } catch (error) {
     // Log only bounded operational metadata, never provider messages, PDFs or keys.
     const providerStatus = error && typeof error === "object" && "status" in error

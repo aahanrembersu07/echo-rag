@@ -1,3 +1,4 @@
+import { validRubric } from "@/tests/helpers/rubric";
 import { DocumentContentError } from "@/lib/topics/errors";
 import { CONTENT_FAILURE, UNREADABLE_PDFS } from "@/lib/topics/upload-policy";
 import { describe, expect, it, vi } from "vitest";
@@ -10,13 +11,6 @@ import { readFileSync } from "node:fs";
 import type { GoogleGenAI } from "@google/genai";
 import { GeminiEmbedder } from "@/lib/rag/embed";
 import { indexTopic } from "@/lib/rag/index";
-
-export const validRubric = () => ({
-  topicName: "Photosynthesis",
-  concepts: [{ id: "light", name: "Light", demonstratedWhen: "Explains the energy source", partialWhen: "Names light", probe: "Where does the energy come from?", examples: [{ explanation: "Light provides energy", expectedState: "demonstrated", reason: "Identifies energy" }] }],
-  misconceptions: [{ id: "soil", name: "Soil", belief: "Soil supplies all energy", openingLine: "Does energy come from soil?", resolutionConcepts: ["light"] }],
-  questions: [{ id: "q1", pairId: "p1", type: "explain", text: "What provides energy?", answerKey: { correctCriteria: ["Names light"], misconceptionCriteria: ["Names soil"], expectedAnswer: "Light" } }],
-});
 
 function dependencies() {
   return {
@@ -194,7 +188,7 @@ describe("grounded question hook", () => {
       expect((await createTopic(request(), deps)).status).toBe(200);
       expect(deps.ready).toHaveBeenCalledTimes(1);
       expect(deps.failed).not.toHaveBeenCalled();
-      expect(log).toHaveBeenCalledWith("topic_grounding_failed");
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("topic_grounding_failed"), expect.objectContaining({ topicId: "topic-id" }));
     } finally { log.mockRestore(); }
   });
   it("rejects malformed grounded citations in the rubric contract", () => {
@@ -238,7 +232,7 @@ describe("embedding rate limits stay best-effort", () => {
       expect(save).not.toHaveBeenCalled();
       expect(deps.ground).not.toHaveBeenCalled();
       expect(deps.failed).not.toHaveBeenCalled();
-      expect(log).toHaveBeenCalledWith("topic_index_failed");
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("topic_index_failed"), expect.objectContaining({ topicId: "topic-id" }));
     } finally { log.mockRestore(); }
   });
 });

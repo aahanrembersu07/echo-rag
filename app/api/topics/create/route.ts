@@ -29,7 +29,7 @@ export async function POST(request: Request) {
       await getDb().update(topics).set({ status: "failed", rubricData: null, updatedAt: new Date() }).where(eq(topics.id, id));
     },
     extract: extractRubric,
-    index: (id, files) => indexTopic(id, files, { embedder: new GeminiEmbedder(), store: pgChunkStore }),
-    ground: (id, rubric) => groundRubric(id, rubric, { embedder: new GeminiEmbedder(), store: pgChunkStore }),
+    index: (id, files, onUnreadable) => indexTopic(id, files, { embedder: new GeminiEmbedder(), store: pgChunkStore, onUnreadable }),
+    ground: (id, rubric, onFailure) => groundRubric(id, rubric, { embedder: new GeminiEmbedder(), store: pgChunkStore, onFailure }),
   });
 }

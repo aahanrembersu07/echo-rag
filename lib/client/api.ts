@@ -1,4 +1,5 @@
 import type { ComparisonRowDTO, MessageDTO, SessionDTO } from "@/lib/contracts";
+import type { SlideNotice } from "@/lib/topics/upload-policy";
 
 /**
  * Typed browser API client. Same-origin fetch carries the httpOnly owner cookie
@@ -104,9 +105,9 @@ async function jsonCall<T>(path: string, method: string, body?: unknown, idempot
 }
 
 export const api = {
-  createTopic: async (formData: FormData): Promise<{ topicId: string }> => {
+  createTopic: async (formData: FormData): Promise<{ topicId: string; slides?: SlideNotice }> => {
     const res = await checkedFetch("/api/topics/create", { method: "POST", body: formData });
-    return res.json() as Promise<{ topicId: string }>;
+    return res.json() as Promise<{ topicId: string; slides?: SlideNotice }>;
   },
   createSession: (args?: { topicId?: string }) => jsonCall<SessionDTO>("/api/sessions", "POST", args || {}),
   getHealth: () => jsonCall<HealthDTO>("/api/health", "GET"),

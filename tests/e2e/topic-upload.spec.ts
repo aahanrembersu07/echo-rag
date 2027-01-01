@@ -30,3 +30,15 @@ test("@scripted upload rate limit gives a retry delay without automatic retries"
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Try again in 120 seconds.");
   expect(uploads).toBe(1);
 });
+
+test("@scripted upload without slide questions still opens a session and says so", async ({ page }) => {
+  await page.route("**/api/topics/create", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ topicId: "00000000-0000-4000-8000-000000000001", slides: "unavailable" }) }));
+  // The mocked topic does not exist, so start the built-in session instead.
+  await page.route("**/api/sessions", route => route.continue({ postData: "{}" }));
+  await page.goto("/");
+  await page.getByLabel("Topic Name").fill("Biology");
+  await page.locator('input[type="file"]').setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nmock") });
+  await page.getByRole("button", { name: "Start teaching", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Slide questions aren't available" })).toBeVisible();
+  await expect(page).toHaveURL(/\/session\/.+slides=unavailable/);
+});
