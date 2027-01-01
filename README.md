@@ -197,7 +197,9 @@ At most 60 questions are asked, with at least one per concept.
 
 - A general question is only as good as the concept's follow-up prompt, and its model answer comes from the rubric, not the slides.
 - The learner answers a question correctly once its concept has been taught; it does not reason over the slide text.
-- PDF only. Scanned or image-only pages have no extractable text and are not indexed.
+- Input is PDF only. Scanned or image-only pages have no extractable text and are not indexed.
+- Coverage is thin on long decks: a 66-page deck gave 3 concepts and 4 questions, two of them overlapping.
+- Grading can time out with some Gemini models. It is set by `GEMINI_MODEL`; `gemini-3.1-flash-lite` worked where `gemini-3.8-flash` timed out.
 - Retrieval compares the query with every chunk of a topic, which suits small collections only.
 - The 0.65 threshold depends on the embedding model and chunking, and has not been measured across other decks.
 - Extracted slide text is stored in your database.
