@@ -141,7 +141,7 @@ describe("RAG indexing hook", () => {
   it("indexes after the topic is ready", async () => {
     const deps = { ...dependencies(), index: vi.fn(async () => 3) };
     expect((await createTopic(request(), deps)).status).toBe(200);
-    expect(deps.index).toHaveBeenCalledWith("topic-id", expect.any(Array));
+    expect(deps.index).toHaveBeenCalledWith("topic-id", expect.any(Array), expect.any(Function));
     expect(deps.ready.mock.invocationCallOrder[0]).toBeLessThan(deps.index.mock.invocationCallOrder[0]);
   });
   it("a failed index never fails topic creation", async () => {
@@ -161,7 +161,7 @@ describe("grounded question hook", () => {
   it("grounds after indexing and persists the validated result", async () => {
     const deps = { ...dependencies(), index: vi.fn(async () => 3), ground: vi.fn(async () => grounded()) };
     expect((await createTopic(request(), deps)).status).toBe(200);
-    expect(deps.ground).toHaveBeenCalledWith("topic-id", validRubric());
+    expect(deps.ground).toHaveBeenCalledWith("topic-id", validRubric(), expect.any(Function));
     expect(deps.index.mock.invocationCallOrder[0]).toBeLessThan(deps.ground.mock.invocationCallOrder[0]);
     expect(deps.ready).toHaveBeenCalledTimes(2);
     expect(deps.ready).toHaveBeenLastCalledWith("topic-id", grounded());
