@@ -120,7 +120,7 @@ each question, fragment, remediation hint, and example is itemized in
 5. **Ports method signatures** (`SessionRepository`) are high-level; concrete
    refinement lands with the Drizzle implementation in Phase 3.
 6. **`.npmrc` `legacy-peer-deps=true`** and an explicit `vite` devDependency:
-   needed so vitest installs alongside Next 16's pinned `@types/node ^20`.
+   originally needed so vitest installed alongside `@types/node ^20`; the project now uses Node 22 types.
 7. **`lib/db/` scaffold** from the initial commit is left in place; Phase 3
    replaces it with the §3 Drizzle schema.
 
